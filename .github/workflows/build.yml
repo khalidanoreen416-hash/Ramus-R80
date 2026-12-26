@@ -1,0 +1,70 @@
+name: Build ChromeOS r80 Legacy (Toshiba L300 T8300)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Install Build Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pv cgpt tar unzip xz-utils
+      - name: 2. Download Brunch r80, Toshiba gandof r80 & mbr_new.zip
+        run: |
+          mkdir -p work && cd work
+          wget -q --show-progress -O brunch.tar.gz "https://github.com/sebanc/brunch/releases/download/r80-k4.19-stable-20200407/brunch_r80_k4.19_stable_20200407.tar.gz"
+          wget -q --show-progress -O recovery.zip "https://dl.google.com/dl/edgedl/chromeos/recovery/chromeos_12739.111.0_rammus_recovery_stable-channel_mp-v2.bin.zip"
+          wget -q --show-progress -O mbr_new.zip "https://github.com/sebanc/brunch/files/4662769/mbr_new.zip"
+      - name: 3. Extract & Apply MBR Patch
+        run: |
+          cd work
+          tar -xzf brunch.tar.gz
+          unzip -o -q mbr_new.zip
+          chmod +x chromeos-install.sh
+          unzip -q recovery.zip
+          BIN_FILE=$(ls *.bin | grep -v "mbr.bin" | head -n 1)
+          mv "$BIN_FILE" target_recovery.bin
+      - name: 4. Build 14GB Legacy MBR Image
+        run: |
+          cd work
+          sudo bash chromeos-install.sh -src target_recovery.bin -dst chromeos_r80_l300.img -s 14
+      - name: 5. Configure Extlinux -> GRUB (Kernel 4.19 + 2GB RAM)
+        run: |
+          cd work
+          LOOP_DEV=$(sudo losetup -fP --show chromeos_r86_l300.img)
+          mkdir -p mnt_efi
+          sudo mount ${LOOP_DEV}p12 mnt_efi
+          
+          # Extlinux ko GRUB (core.img) load karne ke liye clean config dena (No more 'boot:' prompt)
+          sudo mkdir -p mnt_efi/extlinux
+          cat << 'EOF' | sudo tee mnt_efi/extlinux/extlinux.cfg mnt_efi/extlinux.conf mnt_efi/syslinux.cfg > /dev/null
+          DEFAULT grub
+          TIMEOUT 10
+          LABEL grub
+              KERNEL /extlinux/lnxboot.img
+              INITRD /extlinux/core.img
+          EOF
+          
+          # GRUB config ko T8300 (Kernel 4.19) aur 2GB RAM ke liye update karna
+          sudo sed -i 's|/kernel|/kernel-4.19|g' mnt_efi/efi/boot/grub.cfg
+          sudo sed -i 's|brunch_config=default|options=disable_android|g' mnt_efi/efi/boot/grub.cfg
+          
+          sudo umount mnt_efi
+          sudo losetup -d $LOOP_DEV
+      - name: 6. High Compression (14GB -> ~1.5GB)
+        run: |
+          cd work
+          sudo chown $USER:$USER chromeos_r80_l300.img
+          xz -9e -T0 -v chromeos_r80_l300.img
+      - name: 7. Upload ChromeOS Image Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChromeOS-r80-Legacy-Toshiba-L300
+          path: work/chromeos_r86_l300.img.xz
+          retention-days: 7
+
+          files: work/chromeos_r86_l300.img.xz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
