@@ -33,7 +33,7 @@ jobs:
       - name: 5. Configure Extlinux -> GRUB (Kernel 4.19 + 2GB RAM)
         run: |
           cd work
-          LOOP_DEV=$(sudo losetup -fP --show chromeos_r86_l300.img)
+          LOOP_DEV=$(sudo losetup -fP --show chromeos_r80_l300.img)
           mkdir -p mnt_efi
           sudo mount ${LOOP_DEV}p12 mnt_efi
           
@@ -62,7 +62,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ChromeOS-r80-Legacy-Toshiba-L300
-          path: work/chromeos_r86_l300.img.xz
+          path: work/chromeos_r80_l300.img.xz
           retention-days: 7
 
           files: work/chromeos_r86_l300.img.xz
